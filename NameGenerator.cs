@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 
 class NameGenerator
 {
@@ -23,6 +24,9 @@ class NameGenerator
     public string FileVersionOverride { get; set; }
     public uint LastVersionInt { get; private set; }
     public uint LastVolumeOrVersion { get; private set; }
+    public string LastFileVersion { get; private set; }
+    public string ResolvedInstallPath { get; private set; }
+    public Version ParsedFileVersion { get; private set; }
 
     static readonly string[] DefaultExeCandidates =
     {
@@ -33,7 +37,13 @@ class NameGenerator
     string ReadFileVersion()
     {
         if (!string.IsNullOrEmpty(FileVersionOverride))
+        {
+            LastFileVersion = FileVersionOverride;
+            ParsedFileVersion = ParseVersion(FileVersionOverride);
+            if (!string.IsNullOrEmpty(InstallPath))
+                ResolvedInstallPath = Path.GetFullPath(InstallPath);
             return FileVersionOverride;
+        }
 
         var exe = InstallPath;
         if (exe == null)
@@ -44,9 +54,24 @@ class NameGenerator
             throw new FileNotFoundException(
                 "HTTPDebuggerUI.exe not found. Pass --exe <path> or --ver <version>.");
 
+        exe = Path.GetFullPath(exe);
+        if (!File.Exists(exe))
+            throw new FileNotFoundException("HTTPDebuggerUI.exe not found.", exe);
+
         var info = FileVersionInfo.GetVersionInfo(exe);
-        return info.FileVersion ?? throw new InvalidOperationException(
+        LastFileVersion = info.FileVersion ?? throw new InvalidOperationException(
             "FileVersion missing from " + exe);
+        ParsedFileVersion = ParseVersion(LastFileVersion);
+        ResolvedInstallPath = exe;
+        return LastFileVersion;
+    }
+
+    static Version ParseVersion(string value)
+    {
+        var match = Regex.Match(value ?? string.Empty, @"\d+(?:\.\d+){1,3}");
+        if (!match.Success || !Version.TryParse(match.Value, out var version))
+            throw new FormatException("Unable to parse HTTP Debugger FileVersion: " + value);
+        return version;
     }
 
     static uint VersionStringToInt(string fileVersion)
